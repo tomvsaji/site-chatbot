@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import agent
+from answer_cache import AnswerCache
 from memory import ConversationMemory
 from rag import Chunk
 
@@ -16,6 +17,59 @@ class Embedder:
         return ([1.0, 0.0] for text in texts)
     def query_embed(self, text):
         return iter([[1.0, 0.0]])
+
+
+class AnswerCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.memory = ConversationMemory(Path(self.temp.name) / 'memory.sqlite3')
+        self.entries = [
+            {'questions': {'how can i contact tom'}, 'answer': 'Use email. [1]', 'sources': [{'number': 1}]},
+            {'questions': {'what does tom write about'}, 'answer': 'SQL agents. [1]', 'sources': [{'number': 1}]},
+        ]
+        self.vectors = {
+            'how can i contact tom': [1, 0], 'what does tom write about': [0, 1],
+            'how do i get in touch with tom': [0.99, 0.01], 'what does tom do': [1, 1],
+        }
+        self.embedded = []
+        self.cache = AnswerCache(self.embed, self.entries)
+        self.index = SimpleNamespace(answer_cache=self.cache, embedder=Embedder())
+
+    def embed(self, text):
+        self.embedded.append(text)
+        return iter([self.vectors[text]])
+
+    def test_semantic_match_is_cached_and_ambiguous_or_compound_input_misses(self):
+        self.assertIs(self.cache.lookup('How do I get in touch with Tom?'), self.entries[0])
+        self.assertIsNone(self.cache.lookup('What does Tom do?'))
+        self.assertIsNone(self.cache.lookup('How do I get in touch with Tom after hours?'))
+        self.assertEqual(self.embedded.count('how can i contact tom'), 1)
+        AnswerCache(self.embed, self.entries).lookup('How do I get in touch with Tom?')
+        self.assertEqual(self.embedded.count('how can i contact tom'), 2)
+
+    def test_hit_skips_agent_and_keeps_followup_memory_private(self):
+        with patch('agent.SEMANTIC_ANSWER_CACHE', True), patch('agent.CHAT_MODE', 'agent'), \
+                patch('agent.store', return_value=self.memory), patch('agent._run_agent', return_value={}) as run:
+            hit = agent.run_agent('How do I get in touch with Tom?', 'visitor-a', self.index)
+            run.assert_not_called()
+            self.assertEqual(hit['answer'], self.entries[0]['answer'])
+            self.assertEqual(hit['metrics']['answer_cache'], 'hit')
+            self.assertEqual(hit['metrics']['model_calls'], 0)
+            self.assertEqual(self.memory.snapshot('visitor-a')['messages'][-1]['content'], hit['answer'])
+            self.assertEqual(self.memory.snapshot('visitor-b')['messages'], [])
+            followup = agent.run_agent('How can I contact Tom?', 'visitor-a', self.index)
+            self.assertEqual(followup['metrics']['answer_cache'], 'bypassed')
+            run.assert_called_once()
+
+    def test_embedding_failure_falls_back(self):
+        with patch('agent.SEMANTIC_ANSWER_CACHE', True), patch('agent.CHAT_MODE', 'agent'), \
+                patch('agent.store', return_value=self.memory), patch('agent._run_agent', return_value={}) as run:
+            result = agent.run_agent('Something without a fixture?', 'visitor-a', self.index)
+            self.assertEqual(result['metrics']['answer_cache'], 'miss')
+            result = agent.run_agent('Unfamiliar question?', 'visitor-a', self.index)
+            self.assertEqual(result['metrics']['answer_cache'], 'unavailable')
+            self.assertEqual(run.call_count, 2)
 
 
 class MemoryTests(unittest.TestCase):

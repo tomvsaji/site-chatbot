@@ -5,6 +5,24 @@
 
 ## Optional lightweight mode (2026-11-18)
 
+### Optional semantic answer cache for agent mode
+
+Set `SEMANTIC_ANSWER_CACHE=true` in the app's Compose environment to try it.
+The cache matches a conversation's first question against the reviewed public
+FAQ aliases with the existing embedding model. Exact aliases skip the lookup
+embedding. Paraphrases need cosine similarity of at least 0.90 and a lead of
+0.08 over the next FAQ. Follow-ups, misses and embedding failures use the
+regular agent. Hits skip generation and save the exchange to the visitor's
+private conversation so they can ask a follow-up.
+
+Only the reviewed FAQs and their embeddings are shared. Visitor prompts and
+generated answers are never added to this cache. FAQ vectors are built lazily
+in app memory and cleared on every app restart or container replacement,
+independent of the persisted conversation and Qdrant volumes. The API metrics
+field `answer_cache` reports `hit`, `miss`, `bypassed`, or `unavailable`.
+Review positive and near-miss examples with the deployed embedding model before
+enabling on the public site.
+
 The default is `CHAT_MODE=agent`, using the tested model-selected search plan,
 bounded answer protocol and private conversation archive. Explicitly selecting
 `CHAT_MODE=simple` retains upstream's exact curated FAQs, otherwise one hybrid

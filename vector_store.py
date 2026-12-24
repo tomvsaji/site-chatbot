@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from fastembed import TextEmbedding
 from qdrant_client import QdrantClient, models
 
+from answer_cache import AnswerCache
 from rag import BM25Index, Chunk, tokenize
 
 
@@ -43,6 +44,7 @@ class HybridIndex:
             cache_dir=EMBEDDING_CACHE_DIR,
             threads=int(os.getenv("EMBEDDING_THREADS", "1")),
         )
+        self.answer_cache = AnswerCache(self.embedder.query_embed)
         self.client = QdrantClient(url=QDRANT_URL, timeout=30)
         self._wait_for_qdrant()
         self._rebuild_vector_index()
