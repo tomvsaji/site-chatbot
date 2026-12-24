@@ -13,12 +13,14 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from answer_cache import FAQ, normalize_question
 from memory import ConversationMemory
 from rag import tokenize
 
 
 # Context-local measurements keep concurrent HTTP requests isolated.
 _METRICS = ContextVar('request_metrics', default=None)
+SEMANTIC_ANSWER_CACHE = os.getenv('SEMANTIC_ANSWER_CACHE', 'false').lower() == 'true'
 
 
 class RequestMetrics:
@@ -27,6 +29,7 @@ class RequestMetrics:
         self.model_calls = self.search_calls = self.usage_calls = 0
         self.cache_calls = self.cached_tokens = self.cache_prompt_tokens = 0
         self.model_time = self.search_time = 0.0
+        self.answer_cache = 'bypassed'
         self.tokens = dict.fromkeys(('prompt_tokens', 'completion_tokens', 'total_tokens'), 0)
 
     def record_usage(self, usage):
@@ -45,6 +48,7 @@ class RequestMetrics:
                 'model_calls': self.model_calls, 'model_time_ms': round(self.model_time * 1000, 3),
                 'search_calls': self.search_calls, 'search_time_ms': round(self.search_time * 1000, 3),
                 **{key: value if complete else None for key, value in self.tokens.items()},
+                'answer_cache': self.answer_cache,
                 'prompt_cache_complete': cache_complete,
                 'cached_prompt_tokens': self.cached_tokens if cache_complete else None,
                 'cache_prompt_tokens': self.cache_prompt_tokens if cache_complete else None,
@@ -676,27 +680,11 @@ def _execute_tool(call, session, index, sources, seen, emit):
 
 def curated_answer(question):
     """Only exact, case/punctuation-normalized aliases; never fuzzy topic routing."""
-    normalized = re.sub(r'\s+', ' ', question.casefold()).strip().rstrip('?.!')
+    normalized = normalize_question(question)
     for item in FAQ:
         if normalized in item['questions']:
             return {'answer': item['answer'], 'sources': item['sources'], 'response_mode': 'curated'}
     return None
-
-
-FAQ = [
-    {'questions': {'what does tom write about', 'what do you write about'},
-     'answer': 'Tom writes about reliable SQL agents, the explorer pattern for text-to-SQL, coding models such as Composer 2, and personal agent systems such as Dreamer. Browse his writing for the full articles. [1]',
-     'sources': [{'number': 1, 'name': 'site-writing.md', 'title': "Tom's writing", 'url': 'https://tomvsaji.com/writing'}]},
-    {'questions': {'what does tom specialize in', 'what do you specialize in', 'what is your expertise'},
-     'answer': 'Tom is a Senior AI Engineer focused on Azure AI, agentic systems, and enterprise LLM platforms. He designs and builds production AI systems using Azure OpenAI, retrieval-augmented generation, and multi-agent orchestration. [1]',
-     'sources': [{'number': 1, 'name': 'tom-facts.md', 'title': 'About Tom', 'url': 'https://tomvsaji.com/about'}]},
-    {'questions': {'how can i contact tom', 'how can i contact you', 'how do i contact tom'},
-     'answer': 'You can email Tom at tomvellavoor@gmail.com or find his public profiles on GitHub (github.com/tomvsaji) and LinkedIn (linkedin.com/in/tom-v-saji). [1]',
-     'sources': [{'number': 1, 'name': 'tom-facts.md', 'title': 'Contact Tom', 'url': 'https://tomvsaji.com/about'}]},
-    {'questions': {'what are tom\'s side projects', 'what side projects has tom built', 'what are your side projects'},
-     'answer': 'Tom lists two side projects: AI Agent Builder Platform, with a visual agent builder and self-hostable RAG runtime; and LangChain RAG Agent, with persistent chat memory, a vector database, and a REST API. [1]',
-     'sources': [{'number': 1, 'name': 'tom-facts.md', 'title': 'Side projects', 'url': 'https://tomvsaji.com/'}]},
-]
 
 
 def save_exchange(question, answer, session):
@@ -797,7 +785,27 @@ def run_agent(question, session, index, emit=lambda *_: None):
     metrics = RequestMetrics()
     token = _METRICS.set(metrics)
     try:
-        result = _run_simple(question, session, index, emit) if CHAT_MODE == 'simple' else _run_agent(question, session, index, emit)
+        result = None
+        if CHAT_MODE == 'agent' and SEMANTIC_ANSWER_CACHE:
+            memory = store()
+            if not memory.snapshot(session)['messages']:
+                try:
+                    entry = index.answer_cache.lookup(question)
+                except Exception:
+                    # A cache or embedding failure should fall through to the normal agent.
+                    metrics.answer_cache = 'unavailable'
+                else:
+                    metrics.answer_cache = 'hit' if entry else 'miss'
+                    if entry:
+                        result = {'answer': entry['answer'], 'sources': entry['sources'],
+                                  'response_mode': 'curated'}
+                        memory.append(session, [
+                            {'role': 'user', 'content': question},
+                            {'role': 'assistant', 'content': result['answer']},
+                        ], index.embedder)
+        if result is None:
+            handler = _run_simple if CHAT_MODE == 'simple' else _run_agent
+            result = handler(question, session, index, emit)
         result['metrics'] = metrics.result()
         return result
     except (sqlite3.Error, OSError) as error:
