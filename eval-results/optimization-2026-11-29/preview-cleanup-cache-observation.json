@@ -1,0 +1,57 @@
+{
+  "answers": [
+    {
+      "question": "What does Tom specialize in?",
+      "elapsedMs": 27067,
+      "answer": "PORTFOLIO GUIDE\nSources (3) ↓\n\nTom Vellavoor Saji is a Senior AI Engineer who specializes in designing and building production AI systems using Azure OpenAI, Retrieval-Augmented Generation, and multi-agent orchestration for enterprise and government deployments across Qatar.\n\nSources: [1]\n(opens in a new tab)\n [3]\n(opens in a new tab)\n [4]\n(opens in a new tab)\n\nSources (3)\n[1] Tom Vellavoor Saji — About\n(opens in a new tab)\n[3] Tom Vellavoor Saji — Home\n(opens in a new tab)\n[4] Tom Vellavoor Saji — Verified website facts · Identity and focus\n(opens in a new tab)\nGeek stats\nClient round trip\n26.62 s\nServer processing\n26.14 s\nModel\nLiquidAI/LFM3-1.7B\nModel calls\n2\nModel call time\n26.01 s\nSearch calls\n1\nSearch time\n30 ms\nPrompt tokens\n1320\nPrompt cache\nNo reuse reported\nCached prompt tokens\n0\nPrompt reuse\n0.0%\nCompletion tokens\n102\nTotal tokens\n1422\nToken usage\nRuntime (complete)\nOverall model throughput\n3.92 tokens/s\n\nToken totals cover all generation calls in this request. Prompt cache measures runtime prompt/KV reuse across those calls, not a cached answer. Missing runtime cache data is unavailable. Overall model throughput uses full model-call wall time, including waits; it is not decoder speed.",
+      "stats": {
+        "Client round trip": "26.62 s",
+        "Server processing": "26.14 s",
+        "Model": "LiquidAI/LFM3-1.7B",
+        "Model calls": "2",
+        "Model call time": "26.01 s",
+        "Search calls": "1",
+        "Search time": "30 ms",
+        "Prompt tokens": "1320",
+        "Prompt cache": "No reuse reported",
+        "Cached prompt tokens": "0",
+        "Prompt reuse": "0.0%",
+        "Completion tokens": "102",
+        "Total tokens": "1422",
+        "Token usage": "Runtime (complete)",
+        "Overall model throughput": "3.92 tokens/s"
+      }
+    }
+  ],
+  "errors": [],
+  "requests": [
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "test rate-limit handling"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "test inference failure handling"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "What does Tom specialize in?"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "Summarize our conversation so far."
+      }
+    }
+  ],
+  "fixture429": true,
+  "fixtureInferenceError": true,
+  "failure": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert(/discussed|asked|conversation/i.test(answer))\n\n    at /tmp/optimization-preview-release-test.cjs:29:104",
+  "dom": "TVS\nAsk about Tom\n\nAI guide to his work & experience\n\nClear\n×\nTOM’S PORTFOLIO / AI GUIDE\nGet to know the work.\n\nExplore Tom’s AI projects, engineering experience and writing, grounded in his published profile.\n\nYOU\n\nWhat does Tom specialize in?\n\nPORTFOLIO GUIDE\nSources (3) ↓\n\nTom Vellavoor Saji is a Senior AI Engineer who specializes in designing and building production AI systems using Azure OpenAI, Retrieval-Augmented Generation, and multi-agent orchestration for enterprise and government deployments across Qatar.\n\nSources: [1]\n(opens in a new tab)\n [3]\n(opens in a new tab)\n [4]\n(opens in a new tab)\n\nSources (3)\n[1] Tom Vellavoor Saji — About\n(opens in a new tab)\n[3] Tom Vellavoor Saji — Home\n(opens in a new tab)\n[4] Tom Vellavoor Saji — Verified website facts · Identity and focus\n(opens in a new tab)\nGeek stats\nClient round trip\n26.62 s\nServer processing\n26.14 s\nModel\nLiquidAI/LFM3-1.7B\nModel calls\n2\nModel call time\n26.01 s\nSearch calls\n1\nSearch time\n30 ms\nPrompt tokens\n1320\nPrompt cache\nNo reuse reported\nCached prompt tokens\n0\nPrompt reuse\n0.0%\nCompletion tokens\n102\nTotal tokens\n1422\nToken usage\nRuntime (complete)\nOverall model throughput\n3.92 tokens/s\n\nToken totals cover all generation calls in this request. Prompt cache measures runtime prompt/KV reuse across those calls, not a cached answer. Missing runtime cache data is unavailable. Overall model throughput uses full model-call wall time, including waits; it is not decoder speed.\n\nYOU\n\nSummarize our conversation so far.\n\nPORTFOLIO GUIDE\n\nNo sources supplied for this response\n\nTom Vellavoor Saji is a Senior AI Engineer who specializes in designing and building production AI systems using Azure OpenAI, Retrieval-Augmented Generation, and multi-agent orchestration for enterprise and government deployments across Qatar.\n\nGeek stats\nClient round trip\n29.72 s\nServer processing\n29.66 s\nModel\nLiquidAI/LFM3-1.7B\nModel calls\n3\nModel call time\n29.58 s\nSearch calls\n1\nSearch time\n3 ms\nPrompt tokens\n1658\nPrompt cache\nReused\nCached prompt tokens\n343\nPrompt reuse\n20.7%\nCompletion tokens\n166\nTotal tokens\n1824\nToken usage\nRuntime (complete)\nOverall model throughput\n5.61 tokens/s\n\nToken totals cover all generation calls in this request. Prompt cache measures runtime prompt/KV reuse across those calls, not a cached answer. Missing runtime cache data is unavailable. Overall model throughput uses full model-call wall time, including waits; it is not decoder speed.\n\nYour question about Tom\nSend ↑\nAI can make mistakes. Check sources.\n0/800\n\nQuestions go to Tom’s chat service. Avoid sharing sensitive information."
+}

@@ -1,0 +1,80 @@
+{
+  "answers": [
+    {
+      "question": "What does Tom specialize in?",
+      "elapsedMs": 24720,
+      "answer": "PORTFOLIO GUIDE\nSources (2) ↓\n\nTom Vellavoor Saji is a Senior AI Engineer focused on Azure AI, agentic systems, and enterprise LLM platforms; he has designed and shipped over 90 production AI systems for large organizations in Qatar, scaling AI engineering from three to more than thirty engineers.\n\nSources: [3]\n(opens in a new tab)\n [4]\n(opens in a new tab)\n\nSources (2)\n[3] Tom Vellavoor Saji — About\n(opens in a new tab)\n[4] Tom Vellavoor Saji — About\n(opens in a new tab)\nGeek stats\nClient round trip\n24.14 s\nServer processing\n24.10 s\nModel\nLiquidAI/LFM3-1.7B\nModel calls\n2\nModel call time\n24.01 s\nSearch calls\n1\nSearch time\n15 ms\nPrompt tokens\n1226\nPrompt cache\nNo reuse reported\nCached prompt tokens\n0\nPrompt reuse\n0.0%\nCompletion tokens\n101\nTotal tokens\n1327\nToken usage\nRuntime (complete)\nOverall model throughput\n4.21 tokens/s\n\nToken totals cover all generation calls in this request. Prompt cache measures runtime prompt/KV reuse across those calls, not a cached answer. Missing runtime cache data is unavailable. Overall model throughput uses full model-call wall time, including waits; it is not decoder speed.",
+      "stats": {
+        "Client round trip": "24.14 s",
+        "Server processing": "24.10 s",
+        "Model": "LiquidAI/LFM3-1.7B",
+        "Model calls": "2",
+        "Model call time": "24.01 s",
+        "Search calls": "1",
+        "Search time": "15 ms",
+        "Prompt tokens": "1226",
+        "Prompt cache": "No reuse reported",
+        "Cached prompt tokens": "0",
+        "Prompt reuse": "0.0%",
+        "Completion tokens": "101",
+        "Total tokens": "1327",
+        "Token usage": "Runtime (complete)",
+        "Overall model throughput": "4.21 tokens/s"
+      }
+    },
+    {
+      "question": "Summarize our conversation so far.",
+      "elapsedMs": 18210,
+      "answer": "PORTFOLIO GUIDE\n\nNo sources supplied for this response\n\nWe discussed Tom's specialization: he is a Senior AI Engineer who focuses on Azure AI, agentic systems, and enterprise LLM platforms, having designed and shipped over 90 production AI systems for large organizations in Qatar, scaling AI engineering from three to more than thirty engineers.\n\nGeek stats\nClient round trip\n17.79 s\nServer processing\n17.75 s\nModel\nLiquidAI/LFM3-1.7B\nModel calls\n2\nModel call time\n17.67 s\nSearch calls\n1\nSearch time\n3 ms\nPrompt tokens\n821\nPrompt cache\nNo reuse reported\nCached prompt tokens\n0\nPrompt reuse\n0.0%\nCompletion tokens\n102\nTotal tokens\n923\nToken usage\nRuntime (complete)\nOverall model throughput\n5.77 tokens/s\n\nToken totals cover all generation calls in this request. Prompt cache measures runtime prompt/KV reuse across those calls, not a cached answer. Missing runtime cache data is unavailable. Overall model throughput uses full model-call wall time, including waits; it is not decoder speed.",
+      "stats": {
+        "Client round trip": "17.79 s",
+        "Server processing": "17.75 s",
+        "Model": "LiquidAI/LFM3-1.7B",
+        "Model calls": "2",
+        "Model call time": "17.67 s",
+        "Search calls": "1",
+        "Search time": "3 ms",
+        "Prompt tokens": "821",
+        "Prompt cache": "No reuse reported",
+        "Cached prompt tokens": "0",
+        "Prompt reuse": "0.0%",
+        "Completion tokens": "102",
+        "Total tokens": "923",
+        "Token usage": "Runtime (complete)",
+        "Overall model throughput": "5.77 tokens/s"
+      }
+    }
+  ],
+  "errors": [],
+  "requests": [
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "test rate-limit handling"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "test inference failure handling"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "What does Tom specialize in?"
+      }
+    },
+    {
+      "url": "https://deploy-preview-16--tomvsaji.netlify.app/api/chat/stream",
+      "body": {
+        "question": "Summarize our conversation so far."
+      }
+    }
+  ],
+  "fixture429": true,
+  "fixtureInferenceError": true,
+  "sessionStable": true,
+  "clearRotatedCookie": true,
+  "pass": true
+}
