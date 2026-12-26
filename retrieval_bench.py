@@ -1,5 +1,6 @@
 """Measure the real embedding model's retrieval scores on public examples."""
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -17,12 +18,22 @@ questions = [
 ]
 embedder = TextEmbedding(model_name="sentence-transformers/all-MiniLM-L6-v2", threads=1)
 chunks = load_chunks(Path("data"))
-vectors = np.stack(list(embedder.embed([chunk.text for chunk in chunks], batch_size=16)))
+segments = [
+    (chunk, passage.strip())
+    for chunk in chunks
+    for passage in re.split(r"(?<=[.!?])\s+|\n+(?=[-#*])", next(
+        (part for part in reversed(chunk.text.split("\n\n")) if part), ""))
+    if len(passage.split()) >= 6
+]
+passages = [text for _, text in segments]
+short = [re.split(r"\s+[—–]\s+|:\s", text.lstrip("- "), maxsplit=1)[0] for text in passages]
 queries = np.stack(list(embedder.query_embed(questions)))
-vectors /= np.linalg.norm(vectors, axis=1)[:, None]
 queries /= np.linalg.norm(queries, axis=1)[:, None]
-for question, row in zip(questions, queries @ vectors.T, strict=True):
-    top = np.argsort(row)[-6:][::-1]
-    print(json.dumps({"question": question, "hits": [
-        [round(float(row[i]), 3), chunks[i].source, chunks[i].heading, chunks[i].text.splitlines()[-1][:100]]
-        for i in top]}), flush=True)
+for label, texts in [("passages", passages), ("lead", short)]:
+    vectors = np.stack(list(embedder.embed(texts, batch_size=16)))
+    vectors /= np.linalg.norm(vectors, axis=1)[:, None]
+    for question, row in zip(questions, queries @ vectors.T, strict=True):
+        top = np.argsort(row)[-6:][::-1]
+        print(json.dumps({"view":label,"question": question, "hits": [
+            [round(float(row[i]), 3), segments[i][0].source, segments[i][0].heading, texts[i][:125]]
+            for i in top]}), flush=True)
