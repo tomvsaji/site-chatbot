@@ -1,8 +1,21 @@
-"""Process-local semantic lookup over reviewed public FAQ answers."""
+"""Shared answers for one loaded public site index."""
 
 import math
 import re
+import time
+from collections import OrderedDict
+from copy import deepcopy
+from hashlib import sha256
 from threading import Lock
+
+
+GENERATED_LIMIT = 256
+GENERATED_TTL_SECONDS = 3600
+VISITOR_CONTEXT = re.compile(
+    r"\b(?:my|our|mine|ours|we|us|i am|i have|i['’]m|i['’]ve)\b"
+    r"|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?://|\x60|[\r\n]",
+    re.IGNORECASE,
+)
 
 
 FAQ = [
@@ -25,6 +38,10 @@ def normalize_question(question):
     return ' '.join(question.casefold().split()).rstrip('?.!')
 
 
+def can_cache_generated(question):
+    return not VISITOR_CONTEXT.search(question)
+
+
 def unit_vector(vector):
     norm = math.sqrt(sum(float(value) ** 2 for value in vector))
     if not math.isfinite(norm) or norm == 0:
@@ -38,6 +55,26 @@ class AnswerCache:
         self.entries = entries
         self.vectors = None
         self.lock = Lock()
+        self.generated = OrderedDict()
+        self.generated_lock = Lock()
+
+    def lookup_generated(self, question):
+        key = sha256(question.encode()).digest()
+        with self.generated_lock:
+            entry = self.generated.pop(key, None)
+            if entry is None or entry[0] <= time.monotonic():
+                return None
+            self.generated[key] = entry
+            return deepcopy(entry[1])
+
+    def remember_generated(self, question, result):
+        key = sha256(question.encode()).digest()
+        reply = {'answer': result['answer'], 'sources': deepcopy(result['sources'])}
+        with self.generated_lock:
+            self.generated[key] = (time.monotonic() + GENERATED_TTL_SECONDS, reply)
+            self.generated.move_to_end(key)
+            if len(self.generated) > GENERATED_LIMIT:
+                self.generated.popitem(last=False)
 
     def lookup(self, question):
         normalized = normalize_question(question)
@@ -46,7 +83,7 @@ class AnswerCache:
                 return entry
 
         # Keep compound questions, qualifications and instructions on the agent path.
-        if (len(question) > 120 or len(normalized.split()) > 14
+        if (not can_cache_generated(question) or len(question) > 120 or len(normalized.split()) > 14
                 or re.search(r'[?.!;:\n]', question.strip().rstrip('?'))
                 or re.search(r"\b(?:not|never|except|without|and|or|but|only|since|before|after|instead)\b|n['’]t", normalized)):
             return None
