@@ -4,6 +4,7 @@ import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import numpy as np
 
 from rag import BM25Index, Chunk, tokenize
 # HTTP tests intentionally install a vector_store stub. Load the implementation
@@ -13,6 +14,22 @@ vector_store = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = vector_store
 spec.loader.exec_module(vector_store)
 HybridIndex, PROFILE_SOURCES = vector_store.HybridIndex, vector_store.PROFILE_SOURCES
+
+
+class DirectEvidenceTests(unittest.TestCase):
+    def test_uses_semantic_strength_and_margin_only(self):
+        index = HybridIndex.__new__(HybridIndex)
+        first = Chunk('a.md', 'First passage', ())
+        second = Chunk('b.md', 'Second passage', ())
+        index.embedder = SimpleNamespace(query_embed=lambda question: iter([[1.0, 0.0]]))
+        for scores, accepted in [((0.88, 0.90, 0.60), True), ((0.88, 0.90, 0.89), False), ((0.2, 0.3, 0.1), False)]:
+            with self.subTest(scores=scores):
+                vectors = np.array([[score, (1 - score**2)**0.5] for score in scores])
+                index._direct_index = [first, second], np.array([0, 0, 1]), vectors
+                match = index.direct_evidence('Completely different phrasing')
+                self.assertIs(match.chunk if match else None, first if accepted else None)
+        index._direct_index = None
+        self.assertIsNone(index.direct_evidence('Completely different phrasing'))
 
 
 class SourceTypeTests(unittest.TestCase):

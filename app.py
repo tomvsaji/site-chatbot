@@ -80,7 +80,8 @@ MODEL_CAPACITY = threading.BoundedSemaphore(MAX_MODEL_REQUESTS)
 def get_index() -> HybridIndex:
     global INDEX
     if INDEX is None:
-        INDEX = HybridIndex(load_chunks(DATA_DIR))
+        INDEX = HybridIndex(load_chunks(DATA_DIR),
+                            enable_direct=agent.CHAT_MODE == 'agent' and agent.DIRECT_SITE_ANSWER)
     return INDEX
 
 

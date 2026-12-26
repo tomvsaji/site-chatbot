@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import os
 import time
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 
 from fastembed import TextEmbedding
+import numpy as np
 from qdrant_client import QdrantClient, models
 
-from answer_cache import AnswerCache
-from rag import BM25Index, Chunk, tokenize
+from answer_cache import AnswerCache, unit_vector
+from rag import BM25Index, Chunk, routing_passages, tokenize
 
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://qdrant:6333")
@@ -22,6 +24,8 @@ EMBEDDING_CACHE_DIR = os.getenv(
 )
 MIN_SEMANTIC_SCORE = float(os.getenv("MIN_SEMANTIC_SCORE", "0.22"))
 MIN_LEXICAL_SCORE = float(os.getenv("MIN_LEXICAL_SCORE", "2.0"))
+DIRECT_MIN_SIMILARITY = 0.55
+DIRECT_MIN_MARGIN = 0.10
 PROFILE_SOURCES = frozenset({'tom-facts.md', 'site-home.md', 'site-about.md'})
 
 
@@ -36,7 +40,7 @@ class RetrievalMatch:
 class HybridIndex:
     """Persist chunk embeddings in Qdrant and combine vector and BM25 rankings."""
 
-    def __init__(self, chunks: list[Chunk]):
+    def __init__(self, chunks: list[Chunk], *, enable_direct: bool = False):
         self.chunks = chunks
         self.bm25 = BM25Index(chunks)
         self.embedder = TextEmbedding(
@@ -48,6 +52,26 @@ class HybridIndex:
         self.client = QdrantClient(url=QDRANT_URL, timeout=30)
         self._wait_for_qdrant()
         self._rebuild_vector_index()
+        self._direct_index = None
+        if enable_direct:
+            try:
+                self._direct_index = self._build_direct_index()
+            except Exception:
+                logging.getLogger(__name__).warning("One-call routing index is unavailable")
+
+    def _build_direct_index(self):
+        passages = []
+        texts = []
+        positions = []
+        for position, (passage, labels) in enumerate(routing_passages(self.chunks)):
+            passages.append(passage)
+            texts.extend(labels)
+            positions.extend([position] * len(labels))
+        if not passages:
+            return None
+        vectors = np.asarray([unit_vector(vector) for vector in self.embedder.embed(texts, batch_size=16)],
+                             dtype=np.float32)
+        return passages, np.asarray(positions), vectors
 
     def _wait_for_qdrant(self, attempts: int = 30) -> None:
         last_error: Exception | None = None
@@ -137,6 +161,22 @@ class HybridIndex:
                     )
                 )
         return matches
+
+    def direct_evidence(self, question: str) -> RetrievalMatch | None:
+        """Return a strong, separated semantic match for a one-call answer."""
+        if self._direct_index is None:
+            return None
+        passages, positions, vectors = self._direct_index
+        query = np.asarray(unit_vector(next(self.embedder.query_embed(question))), dtype=np.float32)
+        similarities = np.full(len(passages), -1.0, dtype=np.float32)
+        np.maximum.at(similarities, positions, vectors @ query)
+        best = int(similarities.argmax())
+        similarity = float(similarities[best])
+        similarities[best] = -1.0
+        runner_up = float(similarities.max())
+        if similarity < DIRECT_MIN_SIMILARITY or similarity - runner_up < DIRECT_MIN_MARGIN:
+            return None
+        return RetrievalMatch(chunk=passages[best], score=similarity, semantic_score=similarity)
 
     def search(
         self, query: str, limit: int = 5, source: str | None = None, source_type: str = 'all'
