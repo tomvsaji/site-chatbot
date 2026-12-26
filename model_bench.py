@@ -16,9 +16,9 @@ from rag import Chunk
 IMAGE = "ghcr.io/ggml-org/llama.cpp:server-b11960@sha256:8052c13edd987de8858f8150031e025ac3d66823f09cf3ec8220899c4abce220"
 MODELS = [
     ("LFM3-1.7B", "LiquidAI/LFM3-1.7B-GGUF", "LFM3-1.7B-Q4_K_M.gguf", "cd0c74c575b5c416f3011b5b4c298077f26ca8c2"),
-    ("LFM2.5-1.2B", "LiquidAI/LFM2.5-1.2B-Instruct-GGUF", "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf", None),
-    ("LFM2.5-350M", "LiquidAI/LFM2.5-350M-GGUF", "LFM2.5-350M-QAD-Q4_0.gguf", None),
-    ("Qwen3.5-0.8B", "ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf", None),
+    ("LFM3-1.7B-QAD", "LiquidAI/LFM3-1.7B-GGUF", "LFM3-1.7B-QAD-Q4_0.gguf", "cd0c74c575b5c416f3011b5b4c298077f26ca8c2"),
+    ("LFM2.5-350M", "LiquidAI/LFM2.5-350M-GGUF", "LFM2.5-350M-QAD-Q4_0.gguf", "657e078c94084481950a2d555a941481f715536b"),
+    ("Gemma-3-1B", "ggml-org/gemma-3-1b-it-GGUF", "gemma-3-1b-it-Q4_K_M.gguf", None),
 ]
 QUESTIONS = [
     ("Tell me about Botaina.", "Botaina", ("qatar foundation", "azure openai", "azure ai search")),
@@ -94,16 +94,15 @@ def run_model(model, directory):
                                  timings=result.get("timings", {})))
             except (agent.AgentError, KeyError, ValueError) as error:
                 rows.append(dict(path="one call", question=question, error=str(error), passed=False))
-            if case != 0:
-                continue
-            passages = [excerpt, next(line for line in FACTS.splitlines() if line.startswith("- Al Jazeera"))]
+            other = "Al Jazeera" if section == "Botaina" else "Botaina"
+            passages = [excerpt, next(line for line in FACTS.splitlines() if line.startswith(f"- {other}"))]
             index = SimpleNamespace(embedder=None, search=lambda *args, **kwargs: [
                 SimpleNamespace(chunk=Chunk("tom-facts.md", passage, (), title="Verified website facts",
                                             url="https://tomvsaji.com/about"), score=0.05)
                 for passage in passages])
             start = time.monotonic()
             try:
-                result = agent.run_agent(question, "botaina", index)
+                result = agent.run_agent(question, f"case-{case}", index)
                 ids = [source["number"] for source in result["sources"]]
                 rows.append(dict(path="agent", question=question, seconds=round(time.monotonic() - start, 3),
                                  answer=result["answer"], citations=ids,
