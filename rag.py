@@ -264,6 +264,22 @@ def load_chunks(data_dir: Path) -> list[Chunk]:
     return chunks
 
 
+def routing_passages(chunks: list[Chunk]):
+    """Yield narrow evidence with embedding text derived from its document structure."""
+    seen = set()
+    for chunk in chunks:
+        body = chunk.text.rsplit("\n\n", 1)[-1]
+        for part in re.split(r"(?<=[.!?])\s+|\n+(?=[-#*])", body):
+            passage = part.strip()
+            key = " ".join(passage.split())
+            if len(key.split()) < 6 or key in seen:
+                continue
+            seen.add(key)
+            lead = re.split(r"\s+[—–]\s+|:\s", passage.lstrip("- "), maxsplit=1)[0].strip()
+            labels = (passage, lead) if lead and lead != passage else (passage,)
+            yield Chunk(chunk.source, passage, tokenize(passage), chunk.title, chunk.heading, chunk.url), labels
+
+
 class BM25Index:
     def __init__(self, chunks: list[Chunk]):
         self.chunks = chunks

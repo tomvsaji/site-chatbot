@@ -33,6 +33,21 @@ stream event. Repeat the exact question in a separate new chat and expect
 Check visitor-specific questions and near-miss FAQ paraphrases with the deployed
 model before enabling this setting on the public site.
 
+### One-call answers in agent mode
+
+On the first turn of a chat, an uncached question can skip planning when its
+embedding has a strong match to one published passage and a clear lead over
+the next candidate. The model receives that passage and the question in one
+call. It must return a substantive answer with valid citations and report
+that the passage supports the full answer. Ambiguous matches, unsupported or
+invalid answers, and later turns use the regular agent. A failed direct
+generation can add one model call before the agent runs.
+
+The final event reports `metrics.answer_route` as `direct`, `cache`, or
+`agent` for agent-mode requests. A successful direct answer uses one
+generation call. Set `DIRECT_SITE_ANSWER=false` in the app's Compose
+environment to disable this route.
+
 The default is `CHAT_MODE=agent`, using the tested model-selected search plan,
 bounded answer protocol and private conversation archive. Explicitly selecting
 `CHAT_MODE=simple` retains upstream's exact curated FAQs, otherwise one hybrid

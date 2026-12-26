@@ -190,9 +190,59 @@ class AgentTests(unittest.TestCase):
         self.index = SimpleNamespace(embedder=Embedder(), search=lambda query,limit,**kwargs: [SimpleNamespace(
             chunk=Chunk('sql.md','Tom built an SQL agent.',('sql',),title='SQL',url='https://tomvsaji.com/sql'), score=0.03)])
         self.real_plan_tool = agent.plan_tool
-        self.patches = [patch('agent.CHAT_MODE','agent'),patch('agent.store',return_value=self.memory), patch('agent.fit_context'), patch('agent.context_tokens', return_value=0), patch('agent.plan_tool',return_value=call('search_memory'))]
+        self.patches = [patch('agent.CHAT_MODE','agent'), patch('agent.DIRECT_SITE_ANSWER',False),
+                        patch('agent.store',return_value=self.memory), patch('agent.fit_context'),
+                        patch('agent.context_tokens', return_value=0), patch('agent.plan_tool',return_value=call('search_memory'))]
         for p in self.patches:
             p.start(); self.addCleanup(p.stop)
+
+    def test_semantic_direct_answer_uses_one_model_call_and_then_cache(self):
+        self.index.answer_cache = AnswerCache(self.index.embedder.query_embed)
+        self.index.direct_evidence = lambda question: self.index.search(question, 1)[0]
+        question = 'Explain the explorer pattern.'
+        reply = json_completion('The explorer grounds its SQL queries.', citations=[1], public_sources_only=True)[0]['delta']['content']
+        response = {'choices': [{'finish_reason':'stop', 'message':{'content':reply}}]}
+        with patch('agent.SEMANTIC_ANSWER_CACHE', True), patch('agent.DIRECT_SITE_ANSWER', True), \
+                patch('agent._post', return_value=response) as model, patch('agent.plan_tool') as planner:
+            first = agent.run_agent(question, 'direct-user', self.index)
+            second = agent.run_agent(question, 'cache-user', self.index)
+        self.assertEqual(first['metrics']['answer_route'], 'direct')
+        self.assertEqual(first['metrics']['model_calls'], 1)
+        self.assertTrue(first['metrics']['answer_cache_stored'])
+        self.assertEqual(first['answer'], 'The explorer grounds its SQL queries. [1]')
+        self.assertEqual(second['metrics']['answer_route'], 'cache')
+        self.assertEqual(second['metrics']['model_calls'], 0)
+        model.assert_called_once()
+        planner.assert_not_called()
+
+    def test_direct_path_falls_back_without_publishing_unvalidated_output(self):
+        for reply in (
+            json_completion('[1]', citations=[1], public_sources_only=True),
+            json_completion('Wrong citation. [9]', citations=[9], public_sources_only=True),
+            json_completion(agent.SITE_ABSTENTION, public_sources_only=False),
+        ):
+            with self.subTest(reply=reply), patch('agent.DIRECT_SITE_ANSWER', True), \
+                    patch.object(self.index, 'direct_evidence', create=True, return_value=self.index.search('q', 1)[0]), \
+                    patch('agent._post', return_value={'choices': [{'finish_reason':'stop', 'message':reply[0]['delta']}]}), \
+                    patch('agent._run_agent', return_value={'answer':'Agent fallback.', 'sources':[]}) as fallback:
+                events = []
+                result = agent.run_agent('What happened?', 'direct-reject', self.index, lambda *event: events.append(event))
+                self.assertEqual(result['metrics']['answer_route'], 'agent')
+                self.assertEqual(result['answer'], 'Agent fallback.')
+                self.assertFalse(any(kind == 'delta' for kind, _ in events))
+                self.assertEqual(self.memory.snapshot('direct-reject')['messages'], [])
+                fallback.assert_called_once()
+
+    def test_direct_path_skips_uncertain_retrieval_and_followups(self):
+        self.memory.append('ongoing', [{'role':'user','content':'A previous question.'}], None)
+        with patch('agent.DIRECT_SITE_ANSWER', True), patch('agent._post') as model, \
+                patch.object(self.index, 'direct_evidence', create=True, return_value=None) as retrieve, \
+                patch('agent._run_agent', return_value={}) as fallback:
+            agent.run_agent('How did it work?', 'ongoing', self.index)
+            agent.run_agent('How did it work?', 'new', self.index)
+        retrieve.assert_called_once_with('How did it work?')
+        model.assert_not_called()
+        self.assertEqual(fallback.call_count, 2)
 
     def test_public_generated_answer_reused_across_fresh_sessions(self):
         question = 'How did Tom build his SQL agent?'
