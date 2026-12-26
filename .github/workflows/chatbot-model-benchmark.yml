@@ -1,0 +1,26 @@
+name: Small chatbot model benchmark
+
+on:
+  push:
+    branches:
+      - benchmark/chatbot-small-models
+    paths:
+      - .github/workflows/chatbot-model-benchmark.yml
+      - model_bench.py
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run CPU comparisons
+        run: |
+          lscpu | awk -F: '/Model name/ {print $2}'
+          python3 model_bench.py
