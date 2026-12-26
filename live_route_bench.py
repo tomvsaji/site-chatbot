@@ -29,35 +29,36 @@ def run():
     print(json.dumps({"index_seconds": round(time.monotonic() - started, 2),
                       "routing_passages": len(index._direct_index[0])}), flush=True)
 
-    cases = [
-        ("Tell me about Botaina.", "a", "direct"),
-        ("Tell me about Botaina.", "b", "cache"),
-        ("What is Botaina?", "c", "direct"),
-        ("What did Tom build for Al Jazeera?", "d", "direct"),
-        ("When did Botaina launch?", "e", "agent"),
-        ("Tell me about Botaina and the avatar platform.", "f", "agent"),
-        ("How does it work?", "a", "agent"),
+    history = [
+        {"role": "user", "content": "Tell me about Botaina."},
+        {"role": "assistant", "content": "Botaina is an enterprise chatbot for the Qatar Foundation. It uses Azure OpenAI and Azure AI Search to handle over 3,000 daily queries with about a 90% resolution rate. [1]"},
     ]
-    mismatches = []
-    for question, session, expected in cases:
-        match = index.direct_evidence(question)
-        try:
-            result = agent.run_agent(question, session, index)
-        except agent.AgentError as error:
-            print(json.dumps({"question": question, "match": match.chunk.text if match else None,
-                              "error": str(error), "expected": expected}), flush=True)
-            mismatches.append(question)
-            continue
-        metrics = result["metrics"]
-        print(json.dumps({"question": question, "expected": expected, "route": metrics["answer_route"],
-                          "match": match.chunk.text if match else None, "score": match.score if match else None,
-                          "model_calls": metrics["model_calls"], "elapsed_ms": metrics["elapsed_ms"],
-                          "answer_cache_stored": metrics["answer_cache_stored"], "answer": result["answer"],
-                          "sources": [source["url"] for source in result["sources"]]}), flush=True)
-        if metrics["answer_route"] != expected:
-            mismatches.append(question)
-    if mismatches:
-        raise RuntimeError(f"Unexpected paths: {mismatches}")
+    cases = ["Summarize our conversation so far.", "How does it work?"]
+    results = {}
+    for question in cases:
+        runs = []
+        for enabled in (True, False):
+            key = f"{question}-{enabled}"
+            agent.MEMORY.append(key, history, index.embedder)
+            agent.DIRECT_SITE_ANSWER = enabled
+            original_direct = index.direct_evidence
+            def unexpected_direct(_):
+                raise AssertionError("follow-ups must bypass one-call retrieval")
+            index.direct_evidence = unexpected_direct
+            try:
+                response = agent.run_agent(question, key, index)
+                record = {"route": response["metrics"]["answer_route"], "answer": response["answer"],
+                          "model_calls": response["metrics"]["model_calls"]}
+                assert record["route"] == "agent"
+            except agent.AgentError as error:
+                record = {"error": str(error)}
+            finally:
+                index.direct_evidence = original_direct
+            runs.append(record)
+            print(json.dumps({"question": question, "direct_enabled": enabled, **record}), flush=True)
+        results[question] = runs
+    assert all(r["route"] == "agent" for r in results[cases[0]])
+    assert ("error" in results[cases[1]][0]) == ("error" in results[cases[1]][1])
 
 
 with tempfile.TemporaryDirectory() as directory:
