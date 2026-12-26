@@ -1,0 +1,50 @@
+name: One-call chatbot smoke test
+on:
+  push:
+    branches:
+      - benchmark/chatbot-small-models
+    paths:
+      - live_route_bench.py
+      - .github/workflows/chatbot-route-smoke.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      HF_HUB_DISABLE_XET: "1"
+      EMBEDDING_CACHE_DIR: /tmp/fastembed
+      LLM_BASE_URL: http://127.0.0.1:18080/v1
+      LLM_MODEL: LiquidAI/LFM3-1.7B
+      DIRECT_SITE_ANSWER: "true"
+      SEMANTIC_ANSWER_CACHE: "true"
+      MAX_AGENT_SEARCHES: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a2b22a5283c007f24fcde5f77de03318a38e8935
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r candidate/requirements.txt
+      - name: Start llama.cpp
+        run: |
+          mkdir -p /tmp/route-model
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-Q4_K_M.gguf \
+            -o /tmp/route-model/model.gguf
+          docker run -d --name chatbot-route-model --cpus 2 -p 127.0.0.1:18080:8080 \
+            -v /tmp/route-model:/models:ro \
+            ghcr.io/ggml-org/llama.cpp:server-b11960@sha256:8052c13edd987de8858f8150031e025ac3d66823f09cf3ec8220899c4abce220 \
+            -m /models/model.gguf --alias "$LLM_MODEL" --host 0.0.0.0 --port 8080 --ctx-size 8192 \
+            --threads 2 --threads-batch 2 --parallel 1 --cache-ram 256 --reasoning off --n-predict 640 \
+            --jinja --no-reasoning-preserve
+      - name: Verify direct, cache, and agent paths
+        working-directory: candidate
+        run: python - < ../live_route_bench.py
