@@ -71,6 +71,18 @@ class AnswerCacheTests(unittest.TestCase):
             self.assertEqual(result['metrics']['answer_cache'], 'unavailable')
             self.assertEqual(run.call_count, 2)
 
+    def test_generated_cache_expires_and_evicts_older_entries(self):
+        reply = {'answer': 'A public answer.', 'sources': []}
+        with patch('answer_cache.GENERATED_LIMIT', 2), patch('answer_cache.time.monotonic', return_value=10) as now:
+            for question in ('First?', 'Second?'):
+                self.cache.remember_generated(question, reply)
+            self.assertEqual(self.cache.lookup_generated('First?'), reply)
+            self.cache.remember_generated('Third?', reply)
+            self.assertIsNone(self.cache.lookup_generated('Second?'))
+            self.assertIsNone(self.cache.lookup_generated('first?'))
+            now.return_value += 3600
+            self.assertIsNone(self.cache.lookup_generated('First?'))
+
 
 class MemoryTests(unittest.TestCase):
     def setUp(self):
@@ -137,19 +149,25 @@ def completion(content=None, calls=None, finish='stop'):
     return [{'delta':delta, 'finish_reason':finish}]
 
 
-def json_completion(answer, finish='stop', citations=None):
+def json_completion(answer, finish='stop', citations=None, *, public_sources_only=None):
     if citations is None:
         citations=list(dict.fromkeys(int(n) for n in agent.re.findall(r'\[(\d+)\]',answer)))
-    return completion(json.dumps({'answer':answer,'citations':citations}),finish=finish)
+    body = {'answer':answer,'citations':citations}
+    if public_sources_only is not None:
+        body['public_sources_only'] = public_sources_only
+    return completion(json.dumps(body),finish=finish)
 
 
 def call(name='search_site', query='Tom SQL projects'):
     return {'id':'call1', 'type':'function', 'function':{'name':name, 'arguments':json.dumps({'query':query})}}
 
 
-def planning_response(name='search_memory', query='this conversation', usage=None, source_type='all'):
+def planning_response(name='search_memory', query='this conversation', usage=None, source_type='all', *, qualification=None):
     action = {'profile':'search_profile','writing':'search_writing','all':'search_site'}.get(source_type,source_type) if name=='search_site' else name
-    response={'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'action':action,'query':query,'order':'relevance','role':'any'})}}]}
+    plan = {'action':action,'query':query,'order':'relevance','role':'any'}
+    if qualification is not None:
+        plan['cache_qualification'] = qualification
+    response={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(plan)}}]}
     if usage is not None:
         response['usage']=usage
     return response
@@ -171,9 +189,74 @@ class AgentTests(unittest.TestCase):
         self.memory = ConversationMemory(Path(self.temp.name) / 'memory.sqlite3')
         self.index = SimpleNamespace(embedder=Embedder(), search=lambda query,limit,**kwargs: [SimpleNamespace(
             chunk=Chunk('sql.md','Tom built an SQL agent.',('sql',),title='SQL',url='https://tomvsaji.com/sql'), score=0.03)])
+        self.real_plan_tool = agent.plan_tool
         self.patches = [patch('agent.CHAT_MODE','agent'),patch('agent.store',return_value=self.memory), patch('agent.fit_context'), patch('agent.context_tokens', return_value=0), patch('agent.plan_tool',return_value=call('search_memory'))]
         for p in self.patches:
             p.start(); self.addCleanup(p.stop)
+
+    def test_public_generated_answer_reused_across_fresh_sessions(self):
+        question = 'How did Tom build his SQL agent?'
+        planned = planning_response('search_site', 'Tom SQL projects', qualification='public_standalone')
+        generated = json_completion('Tom built an SQL agent. [1]', public_sources_only=True)
+        for budget in (1, 2):
+            with self.subTest(budget=budget), patch('agent.SEMANTIC_ANSWER_CACHE', True), \
+                    patch('agent.MAX_SEARCHES', budget), patch('agent.plan_tool', self.real_plan_tool), \
+                    patch('agent._post', return_value=planned) as plan, \
+                    patch('agent.stream_completion', return_value=iter(generated)) as stream:
+                self.index.answer_cache = AnswerCache(self.index.embedder.query_embed)
+                first = agent.run_agent(question, f'first-{budget}', self.index)
+                second = agent.run_agent(question, f'second-{budget}', self.index)
+                self.assertTrue(first['metrics']['answer_cache_stored'])
+                self.assertEqual(second['metrics']['answer_cache_source'], 'generated')
+                self.assertEqual(second['metrics']['answer_cache'], 'hit')
+                self.assertEqual(second['metrics']['model_calls'], 0)
+                self.assertEqual(second['answer'], first['answer'])
+                self.assertEqual(second['sources'], first['sources'])
+                self.assertEqual(len(self.memory.snapshot(f'second-{budget}')['messages']), 2)
+                plan.assert_called_once()
+                stream.assert_called_once()
+                if budget == 1:
+                    schema = stream.call_args.args[0]['response_format']['json_schema']['schema']
+                    self.assertIn('public_sources_only', schema['anyOf'][0]['required'])
+
+    def test_generated_cache_skips_unqualified_grounding_and_followups(self):
+        self.index.answer_cache = AnswerCache(self.index.embedder.query_embed)
+        for case, question, verdict, grounded in [
+            ('visitor', 'Would the SQL agent work with Acme’s schema?', 'depends_on_visitor_context', None),
+            ('uncertain', 'How would that work?', 'uncertain', None),
+            ('missing-verdict', 'What article discusses SQL agents?', None, None),
+            ('unsupported', 'How did Tom build his SQL agent?', 'public_standalone', False),
+            ('explicit-context', 'How could I use this with my schema?', None, None),
+            ('followup', 'How did Tom build his SQL agent?', None, None),
+        ]:
+            if case == 'followup':
+                self.memory.append(case, [{'role':'user','content':'Earlier context'}], None)
+            planned = planning_response('search_site', 'Tom SQL projects', qualification=verdict)
+            generated = json_completion('Tom built an SQL agent. [1]', public_sources_only=grounded)
+            with self.subTest(case=case), patch('agent.SEMANTIC_ANSWER_CACHE', True), \
+                    patch('agent.MAX_SEARCHES', 1), patch('agent.plan_tool', self.real_plan_tool), \
+                    patch('agent._post', return_value=planned) as plan, \
+                    patch('agent.stream_completion', return_value=iter(generated)):
+                result = agent.run_agent(question, case, self.index)
+                self.assertEqual(result['answer'], 'Tom built an SQL agent. [1]')
+                self.assertFalse(result['metrics']['answer_cache_stored'])
+                self.assertIsNone(self.index.answer_cache.lookup_generated(question))
+                fields = plan.call_args.args[1]['response_format']['json_schema']['schema']['properties']
+                self.assertEqual('cache_qualification' in fields, case not in {'explicit-context', 'followup'})
+
+    def test_memory_search_revokes_public_cache_qualification(self):
+        self.index.answer_cache = AnswerCache(self.index.embedder.query_embed)
+        question = 'How did Tom build his SQL agent?'
+        planned = planning_response('search_site', 'Tom SQL projects', qualification='public_standalone')
+        replies = [completion(calls=[call('search_memory')], finish='tool_calls'),
+                   json_completion('Tom built an SQL agent. [1]')]
+        with patch('agent.SEMANTIC_ANSWER_CACHE', True), patch('agent.MAX_SEARCHES', 2), \
+                patch('agent.plan_tool', self.real_plan_tool), patch('agent._post', return_value=planned), \
+                patch('agent.stream_completion', side_effect=map(iter, replies)):
+            result = agent.run_agent(question, 'memory-search', self.index)
+        self.assertEqual(result['answer'], 'Tom built an SQL agent. [1]')
+        self.assertFalse(result['metrics']['answer_cache_stored'])
+        self.assertIsNone(self.index.answer_cache.lookup_generated(question))
 
     def test_llm_query_executes_tool_and_reaches_model_as_tool_result(self):
         requests = []

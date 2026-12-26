@@ -7,21 +7,31 @@
 
 ### Optional semantic answer cache for agent mode
 
-Set `SEMANTIC_ANSWER_CACHE=true` in the app's Compose environment to try it.
-The cache matches a conversation's first question against the reviewed public
-FAQ aliases with the existing embedding model. Exact aliases skip the lookup
-embedding. Paraphrases need cosine similarity of at least 0.90 and a lead of
-0.08 over the next FAQ. Follow-ups, misses and embedding failures use the
-regular agent. Hits skip generation and save the exchange to the visitor's
-private conversation so they can ask a follow-up.
+Set `SEMANTIC_ANSWER_CACHE=true` in the backend's Compose environment to enable
+shared answers for the first question in a new agent-mode conversation.
+Curated FAQs accept exact aliases and paraphrases with cosine similarity of
+at least 0.90 and a lead of 0.08 over the next FAQ. Newly generated entries use
+an exact question match. Hits skip model calls and save the exchange in the
+visitor's own conversation so they can ask a follow-up.
 
-Only the reviewed FAQs and their embeddings are shared. Visitor prompts and
-generated answers are never added to this cache. FAQ vectors are built lazily
-in app memory and cleared on every app restart or container replacement,
-independent of the persisted conversation and Qdrant volumes. The API metrics
-field `answer_cache` reports `hit`, `miss`, `bypassed`, or `unavailable`.
-Review positive and near-miss examples with the deployed embedding model before
-enabling on the public site.
+On a miss, the existing model planning call also classifies whether the
+question is standalone and public. A generated answer is stored only if it
+completes successfully with current public site citations and the model reports
+that those sources support the full answer. Follow-ups, visitor context,
+uncertain classifications, memory searches and repaired answers skip the write.
+
+Each loaded site index holds up to 256 generated answers for one hour each.
+An entry holds a hash of the question, the answer and its citations. Loading a
+new index clears the cache, so refreshing site content and restarting the app
+invalidates existing entries. The raw prompt and session history live in the
+visitor's private conversation storage.
+
+To verify in a preview, ask a standalone public question outside the curated
+FAQs in a new chat. Look for `metrics.answer_cache_stored: true` in the final
+stream event. Repeat the exact question in a separate new chat and expect
+`answer_cache: "hit"`, `answer_cache_source: "generated"`, and `model_calls: 0`.
+Check visitor-specific questions and near-miss FAQ paraphrases with the deployed
+model before enabling this setting on the public site.
 
 The default is `CHAT_MODE=agent`, using the tested model-selected search plan,
 bounded answer protocol and private conversation archive. Explicitly selecting
